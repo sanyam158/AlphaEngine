@@ -142,7 +142,7 @@ def stability(
     if metrics.empty:
         return {}
     vals = metrics[objective].astype(float).to_numpy()
-    pos = int(vals.argmax())
+    pos = int(np.argmax(vals))
     best_val = float(vals[pos])
     best = metrics.iloc[pos]
     levels = {p: sorted(metrics[p].unique().tolist()) for p in params}
@@ -158,7 +158,7 @@ def stability(
         "best_params": {p: best[p] for p in params},
         "best": best_val,
         "median": float(np.median(vals)),
-        "worst": float(vals.min()),
+        "worst": float(np.min(vals)),
         "neighbour_mean": float(np.mean(neighbours)) if neighbours else float("nan"),
         "share_within_80pct_of_best": float((vals >= 0.8 * best_val).mean())
         if best_val > 0

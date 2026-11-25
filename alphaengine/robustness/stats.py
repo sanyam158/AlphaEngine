@@ -142,7 +142,7 @@ def stationary_bootstrap(
         path = x[_stationary_indices(n, p, rng)]
         growth = np.cumprod(1 + path)
         cagr[k] = growth[-1] ** (TRADING_DAYS / n) - 1
-        mdd[k] = float((growth / np.maximum.accumulate(growth) - 1).min())
+        mdd[k] = float(np.min(growth / np.maximum.accumulate(growth) - 1))
         sd = path.std(ddof=1)
         shp[k] = path.mean() / sd * math.sqrt(TRADING_DAYS) if sd > 0 else np.nan
 
