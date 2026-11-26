@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import typer
@@ -17,6 +18,11 @@ from alphaengine.cli.robust_commands import robust_app
 from alphaengine.cli.strategy_commands import strategy_app
 from alphaengine.config.settings import get_settings
 from alphaengine.core.logging import configure_logging, get_logger
+
+# Output contains ₹; a redirected Windows console defaults to cp1252 and would crash on it.
+for _stream in (sys.stdout, sys.stderr):
+    if getattr(_stream, "encoding", "utf-8").lower().replace("-", "") != "utf8":
+        _stream.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
 
 app = typer.Typer(help="AlphaEngine: research, backtesting and paper trading for NSE/BSE.")
 db_app = typer.Typer(help="Database migrations.")
