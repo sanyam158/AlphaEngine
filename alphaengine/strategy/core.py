@@ -79,11 +79,17 @@ class Strategy(Protocol):
 Frequency = Literal["daily", "weekly", "monthly", "quarterly", "yearly"]
 
 
+Anchor = Literal["last", "first"]
+
+
 @dataclass(frozen=True)
 class Schedule:
-    """Rebalance on the last trading day of each period (signals use that day's close)."""
+    """Rebalance on the last (default) or first trading day of each period; signals use that
+    day's close. ``first`` suits SIP strategies: new money arrives on the first trading day of
+    the month and is invested from that day's signals."""
 
     freq: Frequency = "monthly"
+    anchor: Anchor = "last"
 
     def dates(self, trading_days: pd.DatetimeIndex) -> list[pd.Timestamp]:
         if len(trading_days) == 0:
@@ -97,7 +103,8 @@ class Schedule:
             "quarterly": lambda d: (d.year, (d.month - 1) // 3),
             "yearly": lambda d: (d.year,),
         }[self.freq]
-        groups = idx.groupby(idx.map(key)).max()
+        grouped = idx.groupby(idx.map(key))
+        groups = grouped.min() if self.anchor == "first" else grouped.max()
         # Note: the final period may still be in progress, so its "last day" is just the last
         # day in the data. Backtests should treat it accordingly.
         return sorted(pd.Timestamp(x) for x in groups)

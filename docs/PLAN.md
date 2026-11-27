@@ -272,6 +272,41 @@ Other ideas for later:
 
 ---
 
+## 6b. System audit (Nov 2026)
+
+Before real money, every backtest was re-derived by an independent script (separate code for
+charges, FIFO tax, the cash/holdings ledger and fill checks), and the data was checked against
+the prices themselves. The ledger, charges and per-FY tax now match the engine exactly on every
+stock run. Bugs found and fixed:
+
+| # | Bug | Effect | Fix |
+|---|---|---|---|
+| 1 | Unknown keys in strategy configs were silently ignored | a typo (`bufer: 40`) quietly changed a strategy | unknown parameters are an error |
+| 2 | Adding config fields changed every strategy's hash | stored runs/portfolios no longer matched their config | hash ignores later fields at their defaults |
+| 3 | A split that changed the ISIN split a company's history in two | held stock frozen at its pre-split price; new series unbuyable for a year | contiguous ISIN chains are one history (`isin_chains`) |
+| 4 | Delisted/merged holdings stayed at their last price forever | frozen value; sell orders failed every quarter | settled at the final close, with charges and tax |
+| 5 | A sell queued before a split sold only pre-split shares | stub positions left behind | queued sells scale with the split |
+| 6 | The daily job never fetched new corporate actions | a split in a held stock = fake crash in the paper book | job refreshes actions for held stocks, flags >25% moves |
+| 7 | One bad Yahoo row aborted a whole action download | silent data gaps | bad rows skipped per symbol |
+| 8 | Actions fetched only for today's Nifty 500 | splits missing for stocks liquid in the past | fetched for all ~1,500 ever-liquid stocks |
+| 9 | Paper BUY with too little cash stayed open and dribbled | odd fills for days | the unaffordable rest is cancelled |
+| 10 | Yahoo reports a same-day split + bonus as one of them (Bajaj Finance 2025: 2x, really 10x) | fake 50–90% crashes | `data repair-actions`: ratios checked against the ex-date price gap; 35 corrected, 181 missing added |
+| 11 | Fractional bonus ratios truncated in float (1:3 bonus on 300 shares = 399) | a share lost per lot | exact fractions for entitlements |
+| 12 | Gold/silver/debt ETFs taxed and charged as equity | wrong STT and capital-gains tax on GOLDBEES | non-equity rules: no STT, slab STCG, 36→12-month LT, indexation, sec 50AA |
+| 13 | Grandfathering FMV divided by splits that happened *after* the sale | tax overstated; peeked at a future split | FMV adjusted only for splits up to the sale date |
+| 14 | A Yahoo refresh overwrote price-checked corrections | corrections silently undone every night | feed rows never replace corrections/manual rows; nightly re-check of held stocks |
+| 15 | Both scheduled EOD tasks start together after the PC was off | a day could be processed twice (double paper fills) | single-instance lock (`var/data/eod.lock`) |
+
+Price data was also cross-checked against Yahoo's split-adjusted closes (2014–2026): exact match
+for 10 of 13 sampled stocks. The differences are demergers and rights issues (Reliance–Jio
+Financial 2023, Tata Steel rights 2018), which we don't adjust for, so those holders look slightly
+*worse* than reality, plus one wrong Yahoo ratio (CUPID 2024), which was then corrected.
+
+Known approximations that remain: mergers settle in cash at the last price; demergers and
+rights issues found by the price check are treated as value-preserving share events; the tax
+model ignores surcharge and the basic-exemption adjustment; idle cash earns 6% (a liquid fund);
+rights issues show as a loss for holders (NCC 2014).
+
 ## 7. Verification (end-to-end)
 - `uv run pytest` (unit, property, integration and golden) plus `uv run mypy alphaengine` and `ruff check` are green locally and in CI.
 - `alphaengine ingest --from 2010-01-01` loads the data, and `alphaengine data-quality` reports no critical issues.

@@ -102,8 +102,49 @@ class InstrumentRegistry:
             inst.series = series
 
 
+# A face-value split (and some other capital changes) gives a company's shares a new ISIN.
+# NSE ISINs for equity shares look like INE + 4-char issuer + "01" + serial + check digit, so the
+# first 9 characters identify the issuer's equity line. Consecutive ISINs of one issuer are the
+# same shareholding when the new one starts trading within this many days of the old one's last
+# day; a longer gap (delisted, later relisted / merged entity) is treated as a different stock.
+ISIN_CHAIN_MAX_GAP_DAYS = 10
+
+
+def isin_chains(rows: Iterable[tuple[str, str, date, date]]) -> dict[str, str]:
+    """``(isin, symbol, first_seen, last_seen)`` rows -> isin -> symbol of the *latest* ISIN in
+    its chain of contiguous equity ISINs for the same issuer (others map to their own symbol)."""
+    out: dict[str, str] = {}
+    by_issuer: dict[str, list[tuple[str, str, date, date]]] = {}
+    for isin, sym, first, last in rows:
+        out[isin] = sym
+        if isin.startswith("INE") and len(isin) == 12 and isin[7:9] == "01":
+            by_issuer.setdefault(isin[:9], []).append((isin, sym, first, last))
+    for items in by_issuer.values():
+        if len(items) < 2:
+            continue
+        items.sort(key=lambda r: (r[2], r[3]))
+        chain = [items[0]]
+        chains = [chain]
+        for item in items[1:]:
+            gap = (item[2] - chain[-1][3]).days
+            if 1 <= gap <= ISIN_CHAIN_MAX_GAP_DAYS:  # strictly after: never two prices a day
+                chain.append(item)
+            else:
+                chain = [item]
+                chains.append(chain)
+        for ch in chains:
+            for isin, *_ in ch:
+                out[isin] = ch[-1][1]
+    return out
+
+
 def isin_to_current_symbol(session: Session) -> dict[str, str]:
-    return {isin: sym for isin, sym in session.execute(select(Instrument.isin, Instrument.symbol))}
+    """ISIN -> the symbol its shareholding trades under today (renames and ISIN changes from
+    splits followed; see :func:`isin_chains`)."""
+    rows = session.execute(
+        select(Instrument.isin, Instrument.symbol, Instrument.first_seen, Instrument.last_seen)
+    )
+    return isin_chains((str(i), str(s), f, last) for i, s, f, last in rows)
 
 
 # ---------------------------------------------------------------- corporate actions
@@ -120,6 +161,11 @@ def _validate_action(row: Mapping[Any, Any]) -> tuple[str, date, str, float | No
     if kind == "DIVIDEND" and (amount is None or amount <= 0):
         raise DataError(f"{symbol} {ex_date}: DIVIDEND needs amount > 0, got {amount}")
     return symbol, ex_date, kind, ratio, amount
+
+
+# Data feeds. Their rows never overwrite rows from other sources (``price_check`` corrections,
+# CSV imports, manual entries), which exist precisely because the feed was wrong.
+VENDOR_SOURCES = frozenset({"yahoo"})
 
 
 def upsert_corporate_actions(
@@ -161,6 +207,8 @@ def upsert_corporate_actions(
                 )
             )
         else:
+            if src in VENDOR_SOURCES and existing.source not in VENDOR_SOURCES:
+                continue  # a price-checked correction or a hand-entered record wins over a feed
             existing.ratio, existing.amount, existing.source = ratio, amount, src
         written += 1
     session.flush()

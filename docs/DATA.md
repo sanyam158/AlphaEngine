@@ -43,7 +43,15 @@ close = to_panel(bars)  # date x symbol
 ```
 - `adjust="split"` handles splits and bonuses, for signals. `"total"` also adds dividends back, for
   returns. `"none"` gives raw prices, for absolute price rules like "price > ₹50".
-- Renamed companies come back as one continuous series under the current symbol.
+- Renamed companies come back as one continuous series under the current symbol. So do
+  companies whose ISIN changed because of a face-value split (e.g. Cadila → Zydus Life,
+  Welspun, Astral). Equity ISINs of one issuer (same first 9 characters) are linked when the
+  new one starts trading within 10 days of the old one's last day. A longer gap means the old
+  shares were extinguished (e.g. DHFL → Piramal Finance), and those stay separate.
+- Corporate actions come from Yahoo for every stock that was ever in the top 600 by traded
+  value since 2010 (about 1,500 stocks), not only today's Nifty 500. Yahoo has nothing for
+  delisted tickers. The backtester settles a holding at its final close once the stock stops
+  trading for good.
 - `data.universe.liquidity_universe(bars, as_of, top_n=200)` gives a survivorship-free
   "top-N by traded value" universe, which is the default research universe.
 
@@ -54,6 +62,8 @@ close = to_panel(bars)  # date x symbol
 - `low_coverage` (error): a day's file looks truncated. Re-ingest that day with `--force`.
 
 ## Known gaps (planned)
+- Mergers aren't modelled: holders of an acquired company would really receive the acquirer's
+  shares. The backtester settles them in cash at the last traded price instead.
 - Demergers (e.g. Raymond, July 2024) aren't modelled as an action type yet. Add them as a
   `SPLIT` with the price ratio as a stopgap.
 - Index membership before your first snapshot needs a CSV import. Until then, use the liquidity

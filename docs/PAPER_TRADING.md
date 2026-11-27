@@ -21,10 +21,24 @@ day of the month or quarter, with signals at the close and trades the next morni
 ## Every day (automatic)
 `alphaengine scheduler run-eod` (idempotent per date):
 1. Downloads the day's bhavcopy. If NSE hasn't published it yet, the run is marked `waiting`.
-2. For each active portfolio: applies dividends, splits and bonuses, fills paper orders at
-   today's open, marks to market, and alerts if the portfolio is 15% or more below its peak.
-3. On a rebalance day: computes targets and the trade list, runs risk checks, and creates orders.
-4. Sends one summary to Telegram, or to `var/data/notifications.log` if Telegram isn't set up.
+2. Refreshes corporate actions (Yahoo) for every stock you hold, so a split or bonus isn't read
+   as a crash. A held stock that moves more than 25% with no split/bonus on record gets a
+   `[warning]` in the summary. Check it before trading that stock.
+3. For each active portfolio: deposits its monthly SIP on the first trading day of the month,
+   applies dividends, splits and bonuses, fills paper orders at today's open, marks to market,
+   and alerts if the portfolio is 15% or more below its peak.
+4. On a rebalance day: computes targets and the trade list, runs risk checks, and creates orders.
+5. Sends one summary to Telegram, or to `var/data/notifications.log` if Telegram isn't set up.
+
+**Adding money (SIP).** Deposits count as capital invested, not as gains, in the day's change
+and the since-start return:
+```bash
+alphaengine portfolio create sip_live --strategy sip_trend_accumulator --capital 50000 --sip 20000
+alphaengine portfolio sip sip_live 25000          # change the monthly amount (0 = off)
+alphaengine portfolio deposit sip_live 100000     # a one-off top-up
+```
+For a manual portfolio, transfer the same amount to your broker on the first trading day. The
+system then lists that month's buys.
 
 **Windows Task Scheduler** (run from the repo folder in PowerShell). `run_eod_hidden.vbs` runs
 the job without a console window. Closing a visible window would kill the job.

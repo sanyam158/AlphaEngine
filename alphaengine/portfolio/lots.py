@@ -16,6 +16,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
 from itertools import count
 
 from alphaengine.core.errors import OrderError
@@ -32,6 +33,12 @@ def add_months(d: date, months: int) -> date:
     y, m = divmod(d.month - 1 + months, 12)
     year, month = d.year + y, m + 1
     return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))
+
+
+def exact_ratio(ratio: float) -> Fraction:
+    """A share ratio as an exact fraction: 1.3333333333333333 -> 4/3. Multiplying by the float
+    directly gives 299.99999999999994 for 3 x 100 shares (and so one share too few)."""
+    return Fraction(ratio).limit_denominator(1000)
 
 
 def is_long_term(acquired: date, sold: date) -> bool:
@@ -192,17 +199,23 @@ class LotBook:
     def apply_split(self, symbol: str, ratio: float) -> None:
         if ratio <= 0:
             raise ValueError("split ratio must be positive")
-        r = Decimal(str(ratio))
+        r = exact_ratio(ratio)
         for lot in self._lots.get(symbol, []):
-            lot.quantity = int(lot.quantity * r)
+            lot.quantity = lot.quantity * r.numerator // r.denominator
         self._lots[symbol] = [lot for lot in self._lots.get(symbol, []) if lot.quantity > 0]
 
     def apply_bonus(self, symbol: str, ratio: float, ex_date: date) -> list[TaxLot]:
         if ratio <= 1:
             raise ValueError("bonus ratio (shares after / before) must be > 1")
-        extra = Decimal(str(ratio)) - 1
+        extra = exact_ratio(ratio) - 1
         new = [
-            TaxLot(symbol, int(lot.quantity * extra), Decimal("0"), ex_date, source="BONUS")
+            TaxLot(
+                symbol,
+                lot.quantity * extra.numerator // extra.denominator,
+                Decimal("0"),
+                ex_date,
+                source="BONUS",
+            )
             for lot in self._lots.get(symbol, [])
         ]
         new = [lot for lot in new if lot.quantity > 0]

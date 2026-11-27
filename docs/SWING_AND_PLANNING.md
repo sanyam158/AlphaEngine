@@ -27,14 +27,17 @@ The fast sweep engine and paper portfolios reject them for now.
 ### After-tax comparison, 2012 to Nov 2026, ₹10 lakh start
 | Strategy | After costs & tax | No costs or tax | Max DD | Turnover/yr | Trades |
 |---|---|---|---|---|---|
-| swing_breakout | 3.9% | 6.7% | −46% | 313% | 977 |
-| swing_pullback | **−4.7%** | 9.8% | −59% | 3,365% | 10,024 |
-| low_vol_momentum | **17.5%** | 20.7% | −32% | 103% | 1,935 |
-| fixed_mix (ETFs) | 12.8% | — | −29% | 8% | 179 |
-| buy_hold_nifty | 12.3% | — | −36% | 1% | 2 |
+| swing_breakout | 11.1% | — | −40% | 598% | 1,902 |
+| swing_pullback | **−3.4%** | — | −58% | 3,328% | 9,978 |
+| low_vol_momentum | **18.3%** | — | −32% | 114% | 1,943 |
+| fixed_mix (ETFs) | 12.9% | — | −28% | 8% | 186 |
+| buy_hold_nifty | 12.4% | — | −36% | 1% | 2 |
 
-`swing_pullback`'s 10,024 trades cost about ₹9.9 lakh in charges and slippage, almost the
-starting capital, plus about ₹1.8 lakh of short-term tax. That turns a 9.8% gross edge into a loss.
+(Re-run after the Nov 2026 audit, which fixed missing/understated splits. Those had triggered
+swing_breakout's stops on fake crashes; it was 3.9% before.)
+
+`swing_pullback`'s 9,978 trades cost about ₹10.7 lakh in charges and slippage, more than the
+starting capital, plus about ₹2.2 lakh of short-term tax. That turns a gross edge into a loss.
 For a part-time investor in India, **costs and short-term tax make frequent trading a losing
 game**. Keep swing strategies as research.
 

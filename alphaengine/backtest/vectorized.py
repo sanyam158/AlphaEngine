@@ -64,8 +64,10 @@ def run_vectorized(  # noqa: PLR0915 - one linear simulation loop
 ) -> VectorResult:
     if md.raw_open is None:
         raise ValueError("MarketData must be loaded with execution=True (needs open prices)")
-    if getattr(strategy, "exits", None):
-        raise ValueError("strategies with exit rules need the full engine (backtest run)")
+    if getattr(strategy, "exits", None) or getattr(strategy, "accumulate", None):
+        raise ValueError(
+            "strategies with exit rules or accumulate mode need the full engine (backtest run)"
+        )
     cost = (
         default_cost_per_side() if cost_per_side is None else cost_per_side
     ) + slippage_bps / 1e4

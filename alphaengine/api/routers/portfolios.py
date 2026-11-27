@@ -25,7 +25,13 @@ from alphaengine.core.errors import AlphaEngineError
 from alphaengine.data.db import session_scope
 from alphaengine.data.models import JournalEntry, PortfolioOrder
 from alphaengine.portfolio.planner import PlannedTrade
-from alphaengine.portfolio.store import get_portfolio, list_portfolios, recent_orders, snapshots
+from alphaengine.portfolio.store import (
+    day_change,
+    get_portfolio,
+    list_portfolios,
+    recent_orders,
+    snapshots,
+)
 
 router = APIRouter(tags=["portfolios"])
 
@@ -71,9 +77,7 @@ def list_all(ctx: Ctx) -> list[PortfolioSummary]:
         for p in list_portfolios(s):
             snaps = snapshots(s, p)
             value = float(snaps[-1].value) if snaps else None
-            change = (
-                (float(snaps[-1].value) / float(snaps[-2].value) - 1) if len(snaps) > 1 else None
-            )
+            change = day_change(p, snaps)
             out.append(
                 PortfolioSummary(
                     name=p.name,
@@ -124,9 +128,9 @@ def detail(name: str, ctx: Ctx, svc: Service) -> dict[str, Any]:
     with session_scope(ctx.session_factory) as s:
         rec = get_portfolio(s, name)
         snaps = snapshots(s, rec)
+        change = day_change(rec, snaps)
         orders = [_order(o) for o in recent_orders(s, rec, 100)]
     equity = [SeriesPoint(date=x.day, value=float(x.value)) for x in snaps]
-    change = equity[-1].value / equity[-2].value - 1 if len(equity) > 1 else None
     open_ = [o for o in orders if o.status in ("NEW", "SUBMITTED", "PARTIAL")]
     return {
         **sm,

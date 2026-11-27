@@ -16,7 +16,7 @@ from alphaengine.data.db import session_scope
 from alphaengine.notify.notifier import build_notifier
 from alphaengine.portfolio.service import PortfolioService
 from alphaengine.portfolio.store import get_portfolio, list_portfolios, recent_orders
-from alphaengine.scheduler.jobs import eod_job, run_scheduler
+from alphaengine.scheduler.jobs import AlreadyRunningError, eod_job, run_scheduler, single_instance
 
 portfolio_app = typer.Typer(help="Paper and real (manually executed) portfolios.")
 scheduler_app = typer.Typer(help="Daily end-of-day automation.")
@@ -45,12 +45,39 @@ def create(
     ] = "paper",
     band: Annotated[float, typer.Option(help="No-trade band on weights")] = 0.0,
     min_trade: Annotated[float, typer.Option(help="Smallest trade (₹)")] = 2_000,
+    sip: Annotated[
+        float, typer.Option(help="Monthly SIP (₹), deposited on the first trading day")
+    ] = 0.0,
 ) -> None:
     """Create a portfolio that follows a strategy."""
-    _svc().create(
+    svc = _svc()
+    svc.create(
         name, strategy, capital, broker, {"planner": {"band": band, "min_trade_value": min_trade}}
     )
-    typer.echo(f"created {name} ({broker}) following {strategy} with ₹{capital:,.0f}")
+    if sip:
+        svc.set_sip(name, sip)
+    extra = f", SIP ₹{sip:,.0f}/month" if sip else ""
+    typer.echo(f"created {name} ({broker}) following {strategy} with ₹{capital:,.0f}{extra}")
+
+
+@portfolio_app.command("deposit")
+def deposit(
+    name: Name,
+    amount: Annotated[float, typer.Argument(help="Rupees added")],
+    on: On = None,
+) -> None:
+    """Add money to a portfolio (counted as capital invested, not as a gain)."""
+    _svc().deposit(name, amount, _d(on))
+    typer.echo(f"deposited ₹{amount:,.0f} into {name}; it is invested at the next rebalance")
+
+
+@portfolio_app.command("sip")
+def sip_cmd(
+    name: Name, amount: Annotated[float, typer.Argument(help="Monthly ₹ (0 = off)")]
+) -> None:
+    """Set the monthly SIP deposited by the daily job on the first trading day of the month."""
+    _svc().set_sip(name, amount)
+    typer.echo(f"{name}: SIP {'off' if not amount else f'₹{amount:,.0f}/month'}")
 
 
 @portfolio_app.command("list")
@@ -260,7 +287,13 @@ def run_eod(
     no_ingest: Annotated[bool, typer.Option(help="Skip downloading data")] = False,
 ) -> None:
     """Run the end-of-day job once (schedule this daily ~19:30 IST)."""
-    out = eod_job(build_context(), _d(on) if on else None, force=force, ingest=not no_ingest)
+    ctx = build_context()
+    try:
+        with single_instance(ctx.settings.data_dir / "eod.lock"):
+            out = eod_job(ctx, _d(on) if on else None, force=force, ingest=not no_ingest)
+    except AlreadyRunningError as exc:
+        typer.echo(f"skipped: {exc}")
+        return
     typer.echo(f"{out.run_date}: {out.status} {out.message}")
     for sec in out.sections:
         typer.echo(sec)

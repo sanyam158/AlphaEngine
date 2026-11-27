@@ -212,13 +212,15 @@ class TestTax:
         assert exempt.exempt_ltcg == D("4000")
         assert exempt.tax == 0
 
-        fmv = {"X": D("300")}.get
+        def fmv(sym: str, sold: date) -> D | None:
+            return {"X": D("300")}.get(sym)
+
         d_low = disp(10, 1000, 2500, date(2015, 1, 1), date(2019, 1, 1))  # sold below FMV
         assert taxable_gain(d_low, fmv) == 0
         d_high = disp(10, 1000, 4000, date(2015, 1, 1), date(2019, 1, 1))
         assert taxable_gain(d_high, fmv) == D("1000")  # cost stepped up to FMV 3000
         assert taxable_gain(d_high, None) == D("3000")
-        assert taxable_gain(d_high, lambda s: None) == D("3000")
+        assert taxable_gain(d_high, lambda s, d: None) == D("3000")
         after_cutoff = disp(10, 1000, 4000, date(2018, 2, 1), date(2019, 6, 1))
         assert taxable_gain(after_cutoff, fmv) == D("3000")
 
@@ -265,7 +267,8 @@ def test_grandfather_fmv_lookup_adjusts_for_later_splits(tmp_path) -> None:  # t
         ]
     )
     f = grandfather_fmv_lookup(store, acts)
-    assert f("AAA") == D("101") / 5  # high = close * 1.01 in make_bars
-    assert f("BBB") == D("50.5")
-    assert f("CCC") is None  # unclassified: no grandfathering (conservative)
-    assert f("ZZZ") is None
+    assert f("AAA", date(2021, 1, 1)) == D("101") / 5  # high = close * 1.01 in make_bars
+    assert f("AAA", date(2019, 6, 1)) == D("101")  # sold before the split: lots not split yet
+    assert f("BBB", date(2022, 1, 1)) == D("50.5")
+    assert f("CCC", date(2022, 1, 1)) is None  # unclassified: no grandfathering (conservative)
+    assert f("ZZZ", date(2022, 1, 1)) is None

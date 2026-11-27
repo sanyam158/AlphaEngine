@@ -67,13 +67,13 @@ function Sheet({
       {f && (
         <>
           <div className="sheet-figs">
-            <div><b className={f.afterTax >= NIFTY_AFTER_TAX ? "pos" : f.afterTax < 0 ? "neg" : ""}>{pct(f.afterTax)}</b><small>after tax / yr</small></div>
+            <div><b className={f.afterTax >= (f.vs ?? NIFTY_AFTER_TAX) ? "pos" : f.afterTax < 0 ? "neg" : ""}>{pct(f.afterTax)}</b><small>{f.vs ? "after tax · SIP" : "after tax / yr"}</small></div>
             <div><b>{pct(f.maxDrawdown, 0)}</b><small>worst fall</small></div>
             <div><b>{f.turnover === undefined ? "–" : pct(f.turnover, 0)}</b><small>turnover / yr</small></div>
           </div>
-          <div className="versus" title={`${pct(f.afterTax)} vs Nifty ${pct(NIFTY_AFTER_TAX)}`}>
+          <div className="versus" title={`${pct(f.afterTax)} vs Nifty ${pct(f.vs ?? NIFTY_AFTER_TAX)}${f.vs ? " (same SIP)" : ""}`}>
             <i style={{ width: pos(f.afterTax), background: GRADE_COLOR[f.grade] }} />
-            <em style={{ left: pos(NIFTY_AFTER_TAX) }} />
+            <em style={{ left: pos(f.vs ?? NIFTY_AFTER_TAX) }} />
           </div>
           <div className="verdict">{f.verdict}</div>
         </>
