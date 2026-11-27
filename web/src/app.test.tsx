@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import { inr, num, pct, tone } from "./format";
+import { inr, nextRebalance, num, pct, tone } from "./format";
 import { MetricsTable } from "./pages/BacktestDetail";
 
 describe("format", () => {
@@ -21,6 +21,17 @@ describe("format", () => {
     expect(num(1.2345)).toBe("1.23");
     expect(tone(-1)).toBe("neg");
     expect(tone(0)).toBe("");
+  });
+});
+
+describe("nextRebalance", () => {
+  it("returns the calendar end of the current period", () => {
+    const today = new Date(2026, 10, 27); // 27 Nov 2026
+    expect(nextRebalance("quarterly", today)).toBe("31 Dec 2026");
+    expect(nextRebalance("monthly", today)).toBe("30 Nov 2026");
+    expect(nextRebalance("yearly", today)).toBe("31 Dec 2026");
+    expect(nextRebalance("daily", today)).toBe("every trading day");
+    expect(nextRebalance(undefined, today)).toBe("–");
   });
 });
 

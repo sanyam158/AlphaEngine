@@ -4,15 +4,16 @@ import { Badge, Card, Empty, ErrorBox, Loading, Page } from "../components/ui";
 
 export default function DataPage() {
   const q = useQuery({ queryKey: ["data-health"], queryFn: () => unwrap(api.GET("/api/data/health")) });
-  if (q.isLoading) return <Loading />;
+  if (q.isLoading) return <Loading what="Checking data" />;
   if (q.error || !q.data) return <ErrorBox error={q.error} />;
   const { datasets, quality, jobs } = q.data;
   return (
-    <Page title="Data health">
+    <Page eyebrow="System · data" title="Data health"
+          lede="Where the numbers come from: NSE’s official daily bhavcopy, checked for gaps, spikes and stale symbols before any strategy sees them.">
       <Card title="Datasets">
         <table><thead><tr><th>Dataset</th><th>From</th><th>To</th><th>Trading days</th><th>Symbols</th><th>Snapshot</th></tr></thead>
           <tbody>{datasets.map((d) => (
-            <tr key={d.dataset}><td>{d.dataset}</td><td>{d.first ?? "–"}</td><td>{d.last ?? "–"}</td>
+            <tr key={d.dataset}><td className="ticker">{d.dataset}</td><td>{d.first ?? "–"}</td><td>{d.last ?? "–"}</td>
               <td>{d.trading_days.toLocaleString()}</td><td>{d.symbols.toLocaleString()}</td><td><code>{d.snapshot}</code></td></tr>
           ))}</tbody></table>
       </Card>
