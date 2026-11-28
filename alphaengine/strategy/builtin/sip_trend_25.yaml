@@ -1,0 +1,26 @@
+# sip_trend_accumulator with the same buy and sell rules but 25 slots (4% each) and at most 5 per
+# industry: same idea, less dependence on any one winner. SIP backtest 2012-2026: 19.3% after tax.
+name: sip_trend_25
+version: 1
+description: sip_trend_accumulator with 25 slots (4% each), at most 5 per industry.
+schedule: monthly
+rebalance_on: first
+universe: {type: liquidity, top_n: 200, window: 126}
+filters:
+  - {type: min_price, value: 20}
+  - {type: min_history, days: 273}
+  # Data sanity: an unexplained >35% one-day move is almost always a missing split record.
+  - {type: feature, feature: max_abs_return, params: {window: 252}, op: "<", value: 0.35}
+  # Buy rule, part 1: in an uptrend.
+  - {type: feature, feature: price_to_sma, params: {window: 200}, op: ">", value: 0}
+scorer:
+  type: composite
+  factors:
+    - {feature: momentum, params: {lookback: 252, skip: 21}, weight: 1.0}
+    - {feature: volatility, params: {window: 252}, weight: 1.0, higher_is_better: false}
+selector: {type: top_n, n: 25}
+accumulate:
+  max_positions: 25
+  max_per_industry: 5
+  sell_when:
+    - {feature: price_to_sma, params: {window: 200}, op: "<", value: -0.10}

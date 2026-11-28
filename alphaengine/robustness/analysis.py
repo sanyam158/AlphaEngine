@@ -11,6 +11,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from alphaengine.app import AppContext
@@ -118,7 +119,7 @@ def analyze(
     bench_r = bench.pct_change(fill_method=None).reindex(base_r.index).fillna(0.0)
 
     say("overfitting statistics")
-    best_index = int(sweep.metrics["sharpe"].astype(float).to_numpy().argmax())
+    best_index = int(np.argmax(sweep.metrics["sharpe"].astype(float).to_numpy()))
     overfit = {
         "pbo": stats.pbo(rets),
         "base": stats.deflated_sharpe(base_r, rets),

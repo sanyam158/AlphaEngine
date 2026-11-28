@@ -2,7 +2,10 @@
 
 Timeline for each trading day ``d``:
 
-1. corporate actions with ex-date ``d`` change held share counts / pay dividends
+1. corporate actions with ex-date ``d`` change held share counts / pay dividends (and scale
+   queued sell orders, which were sized in pre-action shares)
+1b. a holding whose stock has printed its final bar (delisted, merged, ISIN retired) is closed
+   at that last close, with sell charges and tax, instead of staying frozen forever
 2. a monthly SIP contribution (first trading day of each month) is added to cash
 3. orders decided at the previous close are filled at today's **open** (sells first), with
    slippage, a participation cap and circuit-lock checks; blocked orders retry for a few days
@@ -21,7 +24,8 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import date
 from decimal import Decimal
 from typing import Any
 
@@ -35,7 +39,15 @@ from alphaengine.core.types import Side
 from alphaengine.features.data import MarketData
 from alphaengine.market.costs import ChargeBreakdown
 from alphaengine.market.execution_model import apply_slippage, circuit_locked
-from alphaengine.market.tax import CarriedLoss, FYTax, compute_fy_tax, financial_year
+from alphaengine.market.tax import (
+    CarriedLoss,
+    FmvLookup,
+    FYTax,
+    compute_fy_tax,
+    financial_year,
+    is_non_equity_fund_symbol,
+    split_adjusted_fmv,
+)
 from alphaengine.portfolio.lots import Disposal, LotBook
 from alphaengine.strategy.core import Strategy, StrategyContext, TargetPortfolio
 from alphaengine.strategy.exits import PositionState
@@ -82,7 +94,10 @@ class _Sim:
         if md.raw_open is None or md.raw_high is None or md.raw_low is None:
             raise BacktestError("MarketData must be loaded with execution=True")
         self.strategy, self.md, self.cfg = strategy, md, cfg
-        self.costs = cfg.cost_model()
+        # Gold / silver / debt ETFs: no STT, and their own capital-gains rules.
+        self.non_equity = lambda s: md.asset_class(s) == "ETF" and is_non_equity_fund_symbol(s)
+        self.costs = replace(cfg.cost_model(), stt_exempt=self.non_equity)
+        self.slab = Decimal(str(cfg.income_tax_rate))
         self.slip = cfg.slippage_model()
         start, end = pd.Timestamp(cfg.start), pd.Timestamp(cfg.end) if cfg.end else md.dates[-1]
         self.days = md.dates[(md.dates >= start) & (md.dates <= end)]
@@ -99,6 +114,12 @@ class _Sim:
         rets = md.tr_close.pct_change(fill_method=None)
         self.vol = rets.rolling(63, min_periods=20).std().shift(1).to_numpy(dtype=float)
         self.actions = self._index_actions(md.actions)
+        finite = np.isfinite(self.c)
+        n_rows = finite.shape[0]
+        # row of each column's final bar (-1 = never trades); later rows mean "gone for good"
+        self.last_bar = np.where(
+            finite.any(axis=0), n_rows - 1 - np.argmax(finite[::-1], axis=0), -1
+        )
 
         self.cash = cfg.initial_capital
         self.shares: dict[str, int] = defaultdict(int)
@@ -145,23 +166,25 @@ class _Sim:
             out[pd.Timestamp(ex)].append((str(sym), kind, val))
         return out
 
-    def _fmv_lookup(self) -> Any:
-        """Grandfathering FMV (31-Jan-2018 high), divided by later splits held as lots."""
+    def _fmv_lookup(self) -> FmvLookup | None:
+        """Grandfathering FMV (31-Jan-2018 high) per share as lots are held on the sale date:
+        divided only by splits between the cutoff and that sale."""
         ts = pd.Timestamp("2018-01-31")
         if ts not in self.row:
             return None
         i = self.row[ts]
-        fmv: dict[str, Decimal] = {}
+        highs: dict[str, Decimal] = {}
         for sym, j in self.col.items():
             v = self.h[i, j]
             if np.isfinite(v):
-                fmv[sym] = Decimal(str(round(v, 2)))
-        for ex, events in self.actions.items():
+                highs[sym] = Decimal(str(round(v, 2)))
+        splits: dict[str, list[tuple[date, Decimal]]] = defaultdict(list)
+        for ex, events in sorted(self.actions.items()):
             if ex > ts:
                 for sym, kind, ratio in events:
-                    if kind == "SPLIT" and sym in fmv:
-                        fmv[sym] = fmv[sym] / Decimal(str(ratio))
-        return fmv.get
+                    if kind == "SPLIT" and sym in highs:
+                        splits[sym].append((ex.date(), Decimal(str(ratio))))
+        return split_adjusted_fmv(highs, splits)
 
     # ------------------------------------------------------------------ valuation
     def _value(self) -> float:
@@ -191,6 +214,33 @@ class _Sim:
                     self.lots.apply_bonus(sym, val, d.date())
                 # Lots round entitlements per lot (as the depository does); they are the truth.
                 self.shares[sym] = self.lots.quantity(sym)
+                for o in self.pending:  # sells queued last night were sized in old shares
+                    if o.symbol == sym and o.side is Side.SELL:
+                        o.quantity = min(self.shares[sym], round(o.quantity * val))
+
+    def _settle_delisted(self, d: pd.Timestamp, i: int) -> None:
+        """Close holdings whose stock will never trade again at its final close. Without this a
+        delisted / merged / ISIN-retired position would be valued at a stale price forever and
+        every sell order for it would fail. (For a merger the real outcome is shares of the
+        acquirer; settling at the last traded price is the neutral approximation.)"""
+        for sym, q in list(self.shares.items()):
+            j = self.col.get(sym)
+            if q <= 0 or j is None or self.last_bar[j] < 0 or self.last_bar[j] >= i:
+                continue
+            last = float(self.c[self.last_bar[j], j])
+            price = Decimal(str(round(last, 2)))
+            ch = self.costs.charges(Side.SELL, q, price, d.date(), symbol=sym)
+            self.disposals.extend(self.lots.sell(sym, q, price, d.date(), ch))
+            self.shares[sym] = 0
+            self.positions.pop(sym, None)
+            self.pending = [o for o in self.pending if o.symbol != sym]
+            self.cash += float(price) * q - float(ch.total)
+            o = _Order(sym, Side.SELL, quantity=q, reason="delisted: settled at last close")
+            self._record(d, o, q, price, ch)
+            self.notes.append(
+                f"{d.date()}: {sym} stopped trading after "
+                f"{self.md.dates[self.last_bar[j]].date()}; {q} shares settled at {last:.2f}"
+            )
 
     def _market(self, o: _Order, i: int) -> tuple[float, int] | None:
         """(open price, max fillable shares) for ``o`` today, or ``None`` if it can't trade:
@@ -243,7 +293,9 @@ class _Sim:
                 self._retry(o, retry, d, "no fill (no trade, circuit or no volume)")
                 continue
             price = self._price(o, i, mkt[0], qty)
-            ch = self.costs.charges(Side.SELL, qty, price, d.date(), dp=o.symbol not in sold_today)
+            ch = self.costs.charges(
+                Side.SELL, qty, price, d.date(), dp=o.symbol not in sold_today, symbol=o.symbol
+            )
             sold_today.add(o.symbol)
             self.disposals.extend(self.lots.sell(o.symbol, qty, price, d.date(), ch))
             self.shares[o.symbol] -= qty
@@ -271,12 +323,12 @@ class _Sim:
             qty = min(int(o.value * scale / float(price)), cap)
             if qty <= 0:
                 continue
-            ch = self.costs.charges(Side.BUY, qty, price, d.date())
+            ch = self.costs.charges(Side.BUY, qty, price, d.date(), symbol=o.symbol)
             if float(price) * qty + float(ch.total) > self.cash:
                 qty = int(self.cash * (1 - self.cfg.cash_buffer) / float(price))
                 if qty <= 0:
                     continue
-                ch = self.costs.charges(Side.BUY, qty, price, d.date())
+                ch = self.costs.charges(Side.BUY, qty, price, d.date(), symbol=o.symbol)
             self.cash -= float(price) * qty + float(ch.total)
             if self.shares.get(o.symbol, 0) <= 0:
                 j = self.col[o.symbol]
@@ -318,7 +370,14 @@ class _Sim:
         )
 
     def _pay_tax(self, fy: int) -> None:
-        res = compute_fy_tax(self.disposals, fy, self.carried, self.fmv)
+        res = compute_fy_tax(
+            self.disposals,
+            fy,
+            self.carried,
+            self.fmv,
+            non_equity=self.non_equity,
+            slab_rate=self.slab,
+        )
         self.taxes[fy] = res
         self.carried = res.carried_forward
         if self.cfg.taxes and res.total_tax > 0:
@@ -421,6 +480,7 @@ class _Sim:
             i = self.row[d]
             flow = 0.0
             self._corporate_actions(d)
+            self._settle_delisted(d, i)
             if self.cfg.sip_amount and k > 0 and (d.year, d.month) != last_month:
                 self.cash += self.cfg.sip_amount
                 flow = self.cfg.sip_amount
@@ -501,14 +561,21 @@ class _Sim:
             if q <= 0:
                 continue
             price = Decimal(str(round(self.last_px[sym], 2)))
-            ch = self.costs.charges(Side.SELL, q, price, d.date())
+            ch = self.costs.charges(Side.SELL, q, price, d.date(), symbol=sym)
             charges += float(ch.total)
             hypothetical.extend(self.lots.preview_sell(sym, q, price, d.date(), ch))
         fy = financial_year(d.date())
         base = self.taxes.get(fy)
         realized_fy = [x for x in self.disposals if financial_year(x.sold) == fy]
         carried_in = self._carried_before(fy)
-        with_sale = compute_fy_tax(realized_fy + hypothetical, fy, carried_in, self.fmv)
+        with_sale = compute_fy_tax(
+            realized_fy + hypothetical,
+            fy,
+            carried_in,
+            self.fmv,
+            non_equity=self.non_equity,
+            slab_rate=self.slab,
+        )
         extra_tax = float(with_sale.total_tax) - float(base.total_tax if base else 0)
         if not self.cfg.taxes:
             extra_tax = 0.0

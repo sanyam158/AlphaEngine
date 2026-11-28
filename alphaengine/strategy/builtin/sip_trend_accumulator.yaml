@@ -1,0 +1,34 @@
+# Recurring investment (SIP) into stocks. Start with a lump sum, add money every month, and on
+# the first trading day of each month (the day the money arrives):
+#   SELL rule: sell a holding whose close is 10% or more below its 200-day average
+#              (the long-term uptrend has clearly broken; the 10% margin avoids whipsaws).
+#   BUY rule:  a liquid stock trading above its 200-day average that ranks in the top 15 by
+#              12-1 momentum + low volatility (steady uptrends).
+#   SIZING:    up to 15 stocks, each filled to at most 1/15 (~6.7%) of the portfolio, at most 4
+#              per industry. New money fills the best-ranked buy signals first. Winners are
+#              never trimmed, so they compound and turn long-term for tax.
+name: sip_trend_accumulator
+version: 1
+description: Monthly SIP into up to 15 steady-uptrend stocks; sell only when price falls 10% below the 200-day average.
+schedule: monthly
+rebalance_on: first
+universe: {type: liquidity, top_n: 200, window: 126}
+filters:
+  - {type: min_price, value: 20}
+  - {type: min_history, days: 273}
+  # Data sanity: an unexplained >35% one-day move is almost always a missing split record.
+  - {type: feature, feature: max_abs_return, params: {window: 252}, op: "<", value: 0.35}
+  # Buy rule, part 1: in an uptrend.
+  - {type: feature, feature: price_to_sma, params: {window: 200}, op: ">", value: 0}
+# Buy rule, part 2: rank by momentum (12 months, skipping the latest) + low volatility.
+scorer:
+  type: composite
+  factors:
+    - {feature: momentum, params: {lookback: 252, skip: 21}, weight: 1.0}
+    - {feature: volatility, params: {window: 252}, weight: 1.0, higher_is_better: false}
+selector: {type: top_n, n: 15}
+accumulate:
+  max_positions: 15
+  max_per_industry: 4
+  sell_when:
+    - {feature: price_to_sma, params: {window: 200}, op: "<", value: -0.10}

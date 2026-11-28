@@ -27,6 +27,7 @@ on exchange contract notes (configurable).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -168,9 +169,18 @@ class CostModel:
     schedule: tuple[StatutoryRates, ...] = field(default=STATUTORY_SCHEDULE)
     round_stt_to_rupee: bool = True
     statutory: bool = True  # False -> only brokerage/DP (for "costless" research comparisons)
+    # symbol -> True when no STT applies (gold / silver / debt ETFs aren't equity-oriented)
+    stt_exempt: Callable[[str], bool] | None = None
 
     def charges(
-        self, side: Side, quantity: int, price: Decimal, trade_date: date, *, dp: bool = True
+        self,
+        side: Side,
+        quantity: int,
+        price: Decimal,
+        trade_date: date,
+        *,
+        dp: bool = True,
+        symbol: str | None = None,
     ) -> ChargeBreakdown:
         """Charges for one order (one scrip, one side, one day). ``dp=False`` when another sell
         of the same scrip already paid the DP charge that day."""
@@ -180,7 +190,12 @@ class CostModel:
         rates = rates_on(trade_date, self.schedule)
         brokerage = _r(self.broker.brokerage(value))
         if self.statutory:
-            stt = _r(value * rates.stt_delivery, RUPEE if self.round_stt_to_rupee else PAISA)
+            exempt = symbol is not None and self.stt_exempt is not None and self.stt_exempt(symbol)
+            stt = (
+                Decimal("0")
+                if exempt
+                else _r(value * rates.stt_delivery, RUPEE if self.round_stt_to_rupee else PAISA)
+            )
             txn = _r(value * rates.exchange_txn)
             sebi = _r(value * rates.sebi_per_crore / CRORE)
             stamp = _r(value * rates.stamp_buy) if side is Side.BUY else Decimal("0.00")

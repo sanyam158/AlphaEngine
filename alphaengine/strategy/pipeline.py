@@ -9,6 +9,7 @@ from typing import Any, Protocol
 import pandas as pd
 
 from alphaengine.core.errors import StrategyError
+from alphaengine.strategy.accumulate import Accumulate
 from alphaengine.strategy.core import Schedule, Strategy, StrategyContext, TargetPortfolio
 
 
@@ -57,6 +58,11 @@ class PipelineStrategy:
     exits: Sequence[Any] = ()  # ExitRule-like objects; non-empty = rules mode
     max_positions: int | None = None  # rules mode: equal-size slots
     cooldown_days: int = 5  # rules mode: no re-entry this many trading days after an exit
+    accumulate: Accumulate | None = None  # SIP mode: buy list + sell rule, never trims
+
+    def __post_init__(self) -> None:
+        if self.accumulate is not None and self.exits:
+            raise StrategyError("a strategy can use accumulate or exits, not both")
 
     @property
     def rules_mode(self) -> bool:
@@ -74,9 +80,13 @@ class PipelineStrategy:
             symbols = f.apply(ctx, symbols)
         scores = (self.scorer or _ConstantScore()).score(ctx, symbols)
         selected = self.selector.select(ctx, scores) if self.selector else list(scores.index)
-        w = self.weighter.weights(ctx, selected)
-        for o in self.overlays:
-            w = o.apply(ctx, w)
+        if self.accumulate is not None:
+            ranked = sorted(selected, key=lambda s: -float(scores.get(s, float("-inf"))))
+            w = pd.Series(self.accumulate.weights(ctx, ranked, scores), dtype=float)
+        else:
+            w = self.weighter.weights(ctx, selected)
+            for o in self.overlays:
+                w = o.apply(ctx, w)
         w = w[w > 1e-9].astype(float)
         ctx.notes.insert(
             0, f"universe {n_universe} -> after filters {len(symbols)} -> selected {len(selected)}"

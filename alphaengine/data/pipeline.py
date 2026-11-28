@@ -226,8 +226,16 @@ def ingest_corporate_actions(
             failed.append(str(sym))
             continue
         if not acts.empty:
-            with session_scope(session_factory) as s:
-                written += upsert_corporate_actions(s, acts)
+            # Yahoo occasionally reports a 1:1 "split" (a no-op); drop it rather than fail.
+            noop = acts["kind"].isin(["SPLIT", "BONUS", "SPLIT_OR_BONUS"]) & (acts["ratio"] == 1)
+            acts = acts[~noop]
+        if not acts.empty:
+            try:
+                with session_scope(session_factory) as s:
+                    written += upsert_corporate_actions(s, acts)
+            except DataError as exc:  # one bad row must not abort a long batch
+                log.warning("actions rejected", symbol=sym, error=str(exc))
+                failed.append(str(sym))
         if pause and i < len(symbols) - 1:
             sleep(pause)
     return written, failed

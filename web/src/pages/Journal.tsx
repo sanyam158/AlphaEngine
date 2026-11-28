@@ -18,11 +18,11 @@ export default function JournalPage() {
     },
   });
   return (
-    <Page title="Journal">
+    <Page eyebrow="Learning · decisions" title="Journal"
+          lede="Record the reasoning behind each decision and what you expect to happen. Reading it back later is how you learn.">
       <Card title="Write down why">
-        <p className="muted">Record the reasoning behind each decision, and what you expect to happen. Reading it back later is how you learn.</p>
         <form onSubmit={(e) => { e.preventDefault(); add.mutate(); }} style={{ display: "grid", gap: 10 }}>
-          <textarea rows={4} required value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} aria-label="note" />
+          <textarea rows={4} required placeholder="e.g. Following the December rebalance even though the market fell 4% this week, because…" value={form.text} onChange={(e) => setForm({ ...form, text: e.target.value })} aria-label="note" />
           <div className="form">
             <label>Portfolio
               <select value={form.portfolio} onChange={(e) => setForm({ ...form, portfolio: e.target.value })}>
@@ -41,12 +41,14 @@ export default function JournalPage() {
         {entries.error && <ErrorBox error={entries.error} />}
         {entries.data?.length === 0 && <Empty>No notes yet.</Empty>}
         {entries.data?.map((e) => (
-          <div key={e.id} style={{ borderBottom: "1px solid var(--line)", padding: "10px 0" }}>
-            <div className="muted">
-              {e.created_at ? new Date(e.created_at).toLocaleString("en-IN") : ""}{" "}
-              {e.portfolio && <Badge>{e.portfolio}</Badge>} {e.symbol && <Badge>{e.symbol}</Badge>} {e.tags && <span>#{e.tags}</span>}
+          <div key={e.id} className="entry">
+            <div className="entry-date">{e.created_at ? new Date(e.created_at).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : ""}</div>
+            <div>
+              <div className="entry-text">{e.text}</div>
+              <div className="entry-tags">
+                {e.portfolio && <Badge>{e.portfolio}</Badge>} {e.symbol && <Badge kind="accent">{e.symbol}</Badge>} {e.tags && <span className="muted small">#{e.tags}</span>}
+              </div>
             </div>
-            <div style={{ whiteSpace: "pre-wrap" }}>{e.text}</div>
           </div>
         ))}
       </Card>

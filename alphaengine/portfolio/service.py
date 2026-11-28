@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -31,7 +31,12 @@ from alphaengine.execution.brokers import (
 from alphaengine.features.data import MarketData
 from alphaengine.market.calendar import TradingCalendar
 from alphaengine.market.costs import CostModel
-from alphaengine.market.tax import FYTax, compute_tax_history, financial_year
+from alphaengine.market.tax import (
+    FYTax,
+    compute_tax_history,
+    financial_year,
+    is_non_equity_fund_symbol,
+)
 from alphaengine.portfolio.harvest import HarvestIdea, harvest_ideas
 from alphaengine.portfolio.lots import TaxLot
 from alphaengine.portfolio.planner import Plan, PlannerSettings, plan_rebalance
@@ -39,6 +44,8 @@ from alphaengine.portfolio.store import (
     PortfolioError,
     PortfolioState,
     create_portfolio,
+    flow_on,
+    flows,
     get_portfolio,
     load_disposals,
     load_state,
@@ -114,7 +121,7 @@ class PortfolioService:
         calendar: TradingCalendar | None = None,
     ) -> None:
         self.ctx = ctx
-        self.costs = cost_model or CostModel()
+        self.costs = replace(cost_model or CostModel(), stt_exempt=self.non_equity)
         self.limits = limits or RiskLimits()
         self._calendar = calendar
 
@@ -123,6 +130,13 @@ class PortfolioService:
         if self._calendar is None:
             self._calendar = TradingCalendar(observed_trading_days=self.ctx.equities.trading_days())
         return self._calendar
+
+    def non_equity(self, symbol: str) -> bool:
+        """Gold / silver / debt ETF: no STT and non-equity capital-gains rules."""
+        if not is_non_equity_fund_symbol(symbol):
+            return False
+        with session_scope(self.ctx.session_factory) as s:
+            return symbol in self._etfs(s)
 
     def _etfs(self, s: Session) -> set[str]:
         return {
@@ -189,6 +203,52 @@ class PortfolioService:
                 settings=settings,
             )
 
+    def deposit(self, name: str, amount: float, day: date, note: str = "deposit") -> None:
+        """Add money (a SIP instalment or a top-up). It counts as capital invested, not as a
+        gain: since-start returns use the total invested and the day's change excludes it."""
+        if amount <= 0:
+            raise PortfolioError("deposit amount must be positive")
+        with session_scope(self.ctx.session_factory) as s:
+            rec = get_portfolio(s, name)
+            amt = Decimal(str(round(amount, 2)))
+            rec.cash = float(Decimal(str(rec.cash)) + amt)
+            rec.initial_capital = float(Decimal(str(rec.initial_capital)) + amt)
+            settings = dict(rec.settings or {})
+            settings["flows"] = [
+                *settings.get("flows", []),
+                {"date": day.isoformat(), "amount": float(amt), "note": note},
+            ]
+            rec.settings = settings  # reassign so the JSON column change is saved
+
+    def held_symbols(self, name: str) -> list[str]:
+        with session_scope(self.ctx.session_factory) as s:
+            return sorted(load_state(s, get_portfolio(s, name)).quantities())
+
+    def set_sip(self, name: str, amount: float) -> None:
+        """Monthly amount deposited automatically on the first trading day of each month by
+        the daily job (0 turns it off)."""
+        if amount < 0:
+            raise PortfolioError("SIP amount can't be negative")
+        with session_scope(self.ctx.session_factory) as s:
+            rec = get_portfolio(s, name)
+            rec.settings = {**(rec.settings or {}), "sip_amount": float(amount)}
+
+    def sip_due(self, name: str, day: date) -> float:
+        """The SIP amount to deposit today: first trading day of a month not yet funded."""
+        with session_scope(self.ctx.session_factory) as s:
+            rec = get_portfolio(s, name)
+            amount = float((rec.settings or {}).get("sip_amount") or 0)
+            month = day.strftime("%Y-%m")
+            funded = any(
+                f.get("note") == "sip" and str(f["date"]).startswith(month) for f in flows(rec)
+            )
+        if amount <= 0 or funded:
+            return 0.0
+        days = [d for d in self.ctx.equities.trading_days() if d <= day]
+        prev = [d for d in days if d < day]
+        first_of_month = not prev or (prev[-1].year, prev[-1].month) != (day.year, day.month)
+        return amount if first_of_month and days and days[-1] == day else 0.0
+
     def set_active(self, name: str, active: bool) -> None:
         with session_scope(self.ctx.session_factory) as s:
             get_portfolio(s, name).active = active
@@ -208,6 +268,7 @@ class PortfolioService:
             elif orders:
                 notes.append(f"{len(orders)} open order(s) waiting for your fills")
             held = state.quantities()
+            notes += self._unexplained_moves(s, held, day)
             prices = self.closes(list(held), day)
             value = state.cash + sum(
                 Decimal(str(prices.get(sym, 0.0))) * q for sym, q in held.items()
@@ -227,8 +288,37 @@ class PortfolioService:
             alert = drawdown_alert([*prev_values, float(value)], self.limits)
             if alert:
                 notes.append(f"[{alert.level}] {alert.message}")
-            change = float(value) / prev_values[-1] - 1 if prev_values else None
+            flow = flow_on(rec, day)
+            change = (float(value) - flow) / prev_values[-1] - 1 if prev_values else None
             return DayReport(name, day, float(value), float(state.cash), change, notes)
+
+    def _unexplained_moves(self, s: Session, held: dict[str, int], day: date) -> list[str]:
+        """Warn when a held stock's raw close moved more than 25% with no split/bonus on
+        record: usually a corporate action we don't know about yet. Trading it before the
+        action is recorded would act on a fake crash."""
+        if not held:
+            return []
+        bars = self.bars(sorted(held), day)
+        acts = load_corporate_actions(s, sorted(held))
+        known = set()
+        if not acts.empty:
+            share = acts[acts["kind"] != "DIVIDEND"]
+            known = {
+                str(sym)
+                for sym, ex in zip(share["symbol"], share["ex_date"], strict=True)
+                if pd.Timestamp(ex).date() == day
+            }
+        out = []
+        for sym, bar in bars.items():
+            if bar.prev_close and sym not in known:
+                move = bar.close / bar.prev_close - 1
+                if abs(move) > 0.25:
+                    out.append(
+                        f"[warning] {sym} moved {move:+.0%} with no split/bonus on record. Check "
+                        f"for a corporate action ('alphaengine ingest actions {sym}') before "
+                        "trading it"
+                    )
+        return out
 
     def _apply_actions(
         self, s: Session, state: PortfolioState, after: date | None, day: date
@@ -485,15 +575,19 @@ class PortfolioService:
             last = rec.last_processed
         day = on or last or date.today()  # noqa: DTZ011
         fy = financial_year(day)
-        history = compute_tax_history([d for d in disposals if financial_year(d.sold) < fy])
+        history = compute_tax_history(
+            [d for d in disposals if financial_year(d.sold) < fy], non_equity=self.non_equity
+        )
         carried = history[fy - 1].carried_forward if (fy - 1) in history else []
         prices = self.closes(state.lots.symbols(), day)
-        return harvest_ideas(state.lots, prices, day, disposals, carried, self.costs)
+        return harvest_ideas(
+            state.lots, prices, day, disposals, carried, self.costs, non_equity=self.non_equity
+        )
 
     def tax_report(self, name: str) -> dict[int, FYTax]:
         with session_scope(self.ctx.session_factory) as s:
             disposals = load_disposals(s, get_portfolio(s, name))
-        return compute_tax_history(disposals)
+        return compute_tax_history(disposals, non_equity=self.non_equity)
 
     def summary(self, name: str, day: date | None = None) -> dict[str, Any]:
         with session_scope(self.ctx.session_factory) as s:

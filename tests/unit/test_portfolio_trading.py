@@ -164,8 +164,12 @@ class TestBrokers:
         broker.submit([buy, locked])
         bars = {"A": DayBar(100, 101, 99, 100, 100), "L": DayBar(110, 110, 110, 110, 100)}.get
         broker.fill(st, [buy, locked], date(2026, 3, 3), bars)
-        assert buy.status == "PARTIAL"
         assert buy.filled_quantity == 4  # ₹500 x 99.5% / ₹100
+        assert buy.status == "CANCELLED"  # the unaffordable rest doesn't stay open
+        assert "insufficient cash" in buy.note
+        st.cash += Decimal("1000")  # later cash must not dribble into the old order
+        broker.fill(st, [buy], date(2026, 3, 4), bars)
+        assert buy.filled_quantity == 4
         broker.fill(st, [locked], date(2026, 3, 4), bars)
         assert locked.status == "CANCELLED"
         assert "expired" in locked.note

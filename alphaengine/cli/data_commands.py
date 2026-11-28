@@ -22,6 +22,7 @@ from alphaengine.data.pipeline import (
 from alphaengine.data.quality import summarize
 from alphaengine.data.repositories import (
     import_index_membership,
+    load_corporate_actions,
     members_as_of,
     record_index_snapshot,
     upsert_corporate_actions,
@@ -191,3 +192,32 @@ def data_info() -> None:
             f"{store.dataset}: {rng[0]} to {rng[1]}, {len(store.trading_days())} days, "
             f"{len(store.symbols())} symbols, snapshot={store.snapshot_id()}"
         )
+
+
+@data_app.command("repair-actions")
+def repair_actions(
+    apply: Annotated[
+        bool, typer.Option(help="Write the repairs (default: just list them)")
+    ] = False,
+) -> None:
+    """Check recorded splits/bonuses against the prices; fix wrong ratios, add missing ones."""
+    import pandas as pd  # noqa: PLC0415
+
+    from alphaengine.data.action_repair import as_action_rows, find_repairs  # noqa: PLC0415
+    from alphaengine.data.prices import load_prices  # noqa: PLC0415
+
+    ctx = build_context()
+    bars = load_prices(
+        ctx.equities, ctx.session_factory, adjust="none", columns=["open", "close", "value"]
+    )
+    with session_scope(ctx.session_factory) as s:
+        acts = load_corporate_actions(s)
+    repairs = find_repairs(bars, pd.DataFrame(acts))
+    for r in repairs:
+        typer.echo(f"{r.action:8} {r.describe()}")
+    n_fix = sum(r.action == "correct" for r in repairs)
+    typer.echo(f"{n_fix} ratio corrections, {len(repairs) - n_fix} missing events")
+    if apply and repairs:
+        with session_scope(ctx.session_factory) as s:
+            written = upsert_corporate_actions(s, as_action_rows(repairs), source="price_check")
+        typer.echo(f"wrote {written} actions (source=price_check)")

@@ -70,7 +70,7 @@ def adjustment_factors(bars: pd.DataFrame, actions: pd.DataFrame) -> pd.DataFram
             ex64 = np.datetime64(ex, "ns")
             if ex64 > d[-1]:
                 continue  # after the window: would rescale every bar equally (no effect on returns)
-            pos = np.searchsorted(d, ex64, side="left") - 1
+            pos = int(np.searchsorted(d, ex64, side="left")) - 1
             if pos < 0:
                 continue  # no price before ex-date in this window
             prev = closes[pos]

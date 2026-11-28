@@ -193,6 +193,23 @@ def snapshot(
     row.cash, row.value, row.holdings = float(cash), float(value), holdings
 
 
+def flows(rec: Portfolio) -> list[dict[str, Any]]:
+    """Deposits after creation (SIP / top-ups): ``[{"date": "YYYY-MM-DD", "amount": x}]``."""
+    return list((rec.settings or {}).get("flows", []))
+
+
+def flow_on(rec: Portfolio, day: date) -> float:
+    return sum(float(f["amount"]) for f in flows(rec) if f["date"] == day.isoformat())
+
+
+def day_change(rec: Portfolio, snaps: list[PortfolioSnapshot]) -> float | None:
+    """Last day's return, not counting money deposited that day as a gain."""
+    if len(snaps) < 2 or not float(snaps[-2].value):
+        return None
+    flow = flow_on(rec, snaps[-1].day)
+    return (float(snaps[-1].value) - flow) / float(snaps[-2].value) - 1
+
+
 def snapshots(session: Session, rec: Portfolio) -> list[PortfolioSnapshot]:
     return list(
         session.scalars(

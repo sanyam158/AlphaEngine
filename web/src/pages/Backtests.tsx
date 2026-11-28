@@ -2,13 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, unwrap } from "../api/client";
-import { Badge, Card, Empty, ErrorBox, Loading, Page } from "../components/ui";
+import { Card, Empty, ErrorBox, Loading, Page } from "../components/ui";
 import { pct, num, tone } from "../format";
 
 export default function BacktestsPage() {
   const runs = useQuery({ queryKey: ["backtests"], queryFn: () => unwrap(api.GET("/api/backtests")) });
   return (
-    <Page title="Backtest lab">
+    <Page eyebrow="Research · backtests" title="Backtest lab"
+          lede="Replay a strategy over history with real charges, slippage and tax. Signals at the close, fills at the next open; nothing it uses is from the future.">
       <RunForm />
       <Card title="Past runs">
         {runs.isLoading && <Loading />}
@@ -16,15 +17,15 @@ export default function BacktestsPage() {
         {runs.data?.length === 0 && <Empty>No backtests yet.</Empty>}
         {!!runs.data?.length && (
           <div className="table-wrap"><table>
-            <thead><tr><th>Run</th><th className="text">Strategy</th><th>Period</th><th>CAGR</th><th>Benchmark</th><th>After-tax XIRR</th><th>Max DD</th><th>Sharpe</th></tr></thead>
+            <thead><tr><th>Run</th><th className="text">Strategy</th><th>Period</th><th>CAGR</th><th>Benchmark</th><th title="Money-weighted return if everything were sold at the end and tax paid">After-tax</th><th>Max DD</th><th>Sharpe</th></tr></thead>
             <tbody>{runs.data.map((r) => (
               <tr key={r.run_id}>
-                <td><Link to={`/backtests/${r.run_id}`}>{r.run_id.slice(3, 13)}</Link></td>
-                <td className="text">{r.strategy} <span className="muted">v{r.strategy_version}</span></td>
+                <td className="ticker"><Link to={`/backtests/${r.run_id}`}>{r.run_id.slice(3, 13)}</Link></td>
+                <td className="text">{r.strategy} <span className="muted small">v{r.strategy_version}</span></td>
                 <td>{r.start?.slice(0, 7)} → {r.end?.slice(0, 7)}</td>
                 <td className={tone((r.cagr ?? 0) - (r.benchmark_cagr ?? 0))}>{pct(r.cagr)}</td>
                 <td>{pct(r.benchmark_cagr)}</td>
-                <td>{pct(r.after_tax_xirr)}</td>
+                <td><b className={tone((r.after_tax_xirr ?? 0) - 0.123)}>{pct(r.after_tax_xirr)}</b></td>
                 <td className="neg">{pct(r.max_drawdown)}</td>
                 <td>{num(r.sharpe)}</td>
               </tr>
@@ -74,7 +75,7 @@ function RunForm() {
         <label className="check"><input type="checkbox" checked={form.taxes} onChange={(e) => setForm({ ...form, taxes: e.target.checked })} />Taxes</label>
         <button className="primary" disabled={start.isPending || running}>{running ? "Running…" : "Run"}</button>
       </form>
-      {running && <p className="muted"><Badge kind="warn">{job.data?.status ?? "queued"}</Badge> Stock strategies take a minute or two (data load + daily simulation).</p>}
+      {running && <p className="loading">{job.data?.status ?? "queued"} · stock strategies take a minute or two (data load + daily simulation)</p>}
       {start.error && <ErrorBox error={start.error} />}
       {job.data?.status === "error" && <ErrorBox error={job.data.error} />}
     </Card>

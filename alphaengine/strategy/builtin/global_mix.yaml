@@ -1,0 +1,9 @@
+# Passive, diversified ETF mix: 50% Nifty 50, 20% Nifty Next 50, 15% Nasdaq 100 (MON100, taxed as a
+# non-equity fund) and 15% gold, rebalanced quarterly; SIP money is invested at these weights.
+# SIP backtest 2012-2026: 14.1% after tax, no losing calendar year, worst fall -28%.
+name: global_mix
+version: 1
+description: 50% Nifty 50, 20% Next 50, 15% Nasdaq 100, 15% gold ETFs; quarterly.
+schedule: quarterly
+universe: {type: static, symbols: [NIFTYBEES, JUNIORBEES, MON100, GOLDBEES]}
+weighter: {type: fixed, weights_by_symbol: {NIFTYBEES: 0.5, JUNIORBEES: 0.2, MON100: 0.15, GOLDBEES: 0.15}}

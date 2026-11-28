@@ -96,6 +96,8 @@ class PaperBroker:
         notes: list[str] = []
         sold_today: set[str] = set()
         for o in sorted(orders, key=lambda x: (x.side != Side.SELL.value, x.id)):
+            if o.status not in ("NEW", "SUBMITTED", "PARTIAL"):
+                continue  # filled or cancelled already
             if o.signal_date >= day:
                 continue  # decided at today's close or later: fill on a later day
             side = Side(o.side)
@@ -142,6 +144,12 @@ class PaperBroker:
             apply_fill(state, side, o.symbol, qty, price, day, ch)
             _record(o, qty, price, ch.total, day)
             notes.append(f"filled {o.side} {qty} {o.symbol} @ ₹{price}")
+            if side is Side.BUY and qty < remaining:
+                # Cash-limited: buy what is affordable once (as the backtester does) instead of
+                # leaving the rest open to dribble in a share at a time as cash trickles in.
+                _transition(o, OrderStatus.CANCELLED)
+                o.note = f"rest ({remaining - qty}) cancelled: insufficient cash"
+                notes.append(f"cancelled the unaffordable rest of BUY {o.symbol}")
         return notes
 
 

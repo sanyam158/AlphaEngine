@@ -15,6 +15,7 @@ for tax can be questioned under GAAR; check with a tax professional for large am
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -42,8 +43,13 @@ class HarvestIdea:
         return -self.tax_change - self.round_trip_cost
 
 
-def _tax(disposals: list[Disposal], fy: int, carried: list[CarriedLoss]) -> float:
-    return float(compute_fy_tax(disposals, fy, carried).total_tax)
+def _tax(
+    disposals: list[Disposal],
+    fy: int,
+    carried: list[CarriedLoss],
+    non_equity: Callable[[str], bool] | None = None,
+) -> float:
+    return float(compute_fy_tax(disposals, fy, carried, non_equity=non_equity).total_tax)
 
 
 def harvest_ideas(
@@ -54,14 +60,17 @@ def harvest_ideas(
     carried: list[CarriedLoss] | None = None,
     costs: CostModel | None = None,
     min_benefit: float = 500.0,
+    non_equity: Callable[[str], bool] | None = None,
 ) -> list[HarvestIdea]:
     cm = costs or CostModel()
     fy = financial_year(on)
     this_fy = [d for d in realised if financial_year(d.sold) == fy]
     carried = carried or []
-    base_tax = _tax(this_fy, fy, carried)
+    base_tax = _tax(this_fy, fy, carried, non_equity)
     ideas: list[HarvestIdea] = []
-    used_exemption = float(compute_fy_tax(this_fy, fy, carried).exemption_used)
+    used_exemption = float(
+        compute_fy_tax(this_fy, fy, carried, non_equity=non_equity).exemption_used
+    )
     room = float(ltcg_exemption(fy)) - used_exemption
 
     for sym in lots.symbols():
@@ -77,7 +86,7 @@ def harvest_ideas(
         gain = float(sum((d.gain for d in preview), Decimal(0)))
         losses = [d for d in preview if d.gain < 0]
         if losses and gain < 0:
-            change = _tax(this_fy + preview, fy, carried) - base_tax
+            change = _tax(this_fy + preview, fy, carried, non_equity) - base_tax
             idea = HarvestIdea(
                 "loss",
                 sym,

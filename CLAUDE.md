@@ -27,6 +27,11 @@ The master plan and phase roadmap live in `docs/PLAN.md`; keep it updated when s
   tests live in `tests/network` and run only with `ALPHAENGINE_RUN_NETWORK=1`.
 - New price sources implement `DailyBarSource` and must be added to `tests/contract`.
 - Curated prices are raw; adjust only at read time (`data.prices.load_prices`). See docs/DATA.md.
+- After ingesting corporate actions run `alphaengine data repair-actions` (prices checked against
+  recorded splits/bonuses). Price history follows ISIN chains (`data.repositories.isin_chains`).
+- Gold/silver/debt and international (MON100) ETFs are non-equity: no STT, own tax rules (`market.tax.non_equity_rule`).
+- Before trusting a backtest for money, audit it: ledger, charges and tax must match an
+  independent replay (see docs/PLAN.md, section 6b).
 - New features go in `features/library.py` and must get a `SMALL` entry in
   `tests/unit/test_features.py` (causality test). New stages register via `@component`.
 - Engine changes that move `tests/golden/momentum_synthetic.json` need `UPDATE_GOLDEN=1 pytest
