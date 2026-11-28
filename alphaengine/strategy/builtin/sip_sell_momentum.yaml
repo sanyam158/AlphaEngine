@@ -1,0 +1,28 @@
+# Variant of sip_trend_accumulator: same buy rule and sizing, but SELL when a holding's 12-1
+# momentum turns negative (its past year's return, skipping the latest month, is below zero).
+# SIP backtest 2012-2026: 23.9% after tax. Chosen after comparing three sell rules, so expect less.
+name: sip_sell_momentum
+version: 1
+description: Monthly SIP into up to 15 steady-uptrend stocks; sell when 12-month momentum turns negative.
+schedule: monthly
+rebalance_on: first
+universe: {type: liquidity, top_n: 200, window: 126}
+filters:
+  - {type: min_price, value: 20}
+  - {type: min_history, days: 273}
+  # Data sanity: an unexplained >35% one-day move is almost always a missing split record.
+  - {type: feature, feature: max_abs_return, params: {window: 252}, op: "<", value: 0.35}
+  # Buy rule, part 1: in an uptrend.
+  - {type: feature, feature: price_to_sma, params: {window: 200}, op: ">", value: 0}
+# Buy rule, part 2: rank by momentum (12 months, skipping the latest) + low volatility.
+scorer:
+  type: composite
+  factors:
+    - {feature: momentum, params: {lookback: 252, skip: 21}, weight: 1.0}
+    - {feature: volatility, params: {window: 252}, weight: 1.0, higher_is_better: false}
+selector: {type: top_n, n: 15}
+accumulate:
+  max_positions: 15
+  max_per_industry: 4
+  sell_when:
+    - {feature: momentum, params: {lookback: 252, skip: 21}, op: "<", value: 0}

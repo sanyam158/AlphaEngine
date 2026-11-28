@@ -257,6 +257,7 @@ def test_equity_exemption_not_used_by_gold_and_no_stt_on_gold() -> None:
     assert cm.charges(Side.BUY, 100, Decimal("280"), date(2025, 1, 6), symbol="NIFTYBEES").stt > 0
     assert is_non_equity_fund_symbol("GOLDBEES") and is_non_equity_fund_symbol("LIQUIDBEES")
     assert not is_non_equity_fund_symbol("NIFTYBEES")
+    assert is_non_equity_fund_symbol("N100") and is_non_equity_fund_symbol("HNGSNGBEES")
 
 
 def test_grandfathering_fmv_only_divided_by_splits_before_the_sale() -> None:

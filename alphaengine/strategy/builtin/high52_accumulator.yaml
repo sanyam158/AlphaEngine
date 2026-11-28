@@ -1,0 +1,25 @@
+# SIP accumulator: buy liquid uptrend stocks trading closest to their 52-week high with strong
+# 12-1 momentum (the "52-week-high effect"); sell when the close is 10% below the 200-day average.
+# 15 slots, at most 4 per industry, winners never trimmed. SIP backtest 2012-2026: 20.4% after tax.
+name: high52_accumulator
+version: 1
+description: SIP accumulator; buy uptrend stocks nearest their 52-week high with strong momentum; sell 10% below the 200-day average.
+schedule: monthly
+rebalance_on: first
+universe: {type: liquidity, top_n: 200, window: 126}
+filters:
+  - {type: min_price, value: 20}
+  - {type: min_history, days: 273}
+  - {type: feature, feature: max_abs_return, params: {window: 252}, op: "<", value: 0.35}
+  - {type: feature, feature: price_to_sma, params: {window: 200}, op: ">", value: 0}
+scorer:
+  type: composite
+  factors:
+    - {feature: high_proximity, params: {window: 252}, weight: 1.0}
+    - {feature: momentum, params: {lookback: 252, skip: 21}, weight: 1.0}
+selector: {type: top_n, n: 15}
+accumulate:
+  max_positions: 15
+  max_per_industry: 4
+  sell_when:
+    - {feature: price_to_sma, params: {window: 200}, op: "<", value: -0.10}

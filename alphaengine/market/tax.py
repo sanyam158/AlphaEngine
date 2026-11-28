@@ -150,13 +150,18 @@ _NON_EQUITY_WORDS = (
     "SDL",
     "MONEY",
 )
+# Funds holding foreign equity (Nasdaq, Hang Seng, S&P 500, ...) are not equity-oriented in
+# India: no STT and the same capital-gains rules as gold/debt funds.
+_INTERNATIONAL_FUNDS = frozenset(
+    {"N100", "MON100", "MONQ50", "MAFANG", "MASPTOP50", "MAHKTECH", "HNGSNGBEES", "NASDAQ100"}
+)
 
 
 def is_non_equity_fund_symbol(symbol: str) -> bool:
-    """For a fund/ETF symbol: does it hold gold, silver or debt (not equity)? Only meaningful for
-    funds (ISIN INF...); stock symbols like GOLDIAM are equities."""
+    """For a fund/ETF symbol: does it hold gold, silver, debt or foreign equity (not Indian
+    equity)? Only meaningful for funds (ISIN INF...); stock symbols like GOLDIAM are equities."""
     s = symbol.upper()
-    return any(w in s for w in _NON_EQUITY_WORDS)
+    return s in _INTERNATIONAL_FUNDS or any(w in s for w in _NON_EQUITY_WORDS)
 
 
 def cii(fy: int) -> int:

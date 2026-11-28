@@ -1,0 +1,22 @@
+# Momentum index style (like Nifty200 Momentum 30): the 30 strongest of the 200 most liquid stocks
+# by 6- and 12-month risk-adjusted momentum, equal weight, rebalanced quarterly with a top-60 hold
+# buffer. Never concentrated. SIP backtest 2012-2026: 18.5% after tax, but high turnover and tax.
+name: momentum30
+version: 1
+description: Nifty200-Momentum-30 style; top 30 by 6- and 12-month risk-adjusted momentum; quarterly; equal weight.
+schedule: quarterly
+universe: {type: liquidity, top_n: 200, window: 126}
+filters:
+  - {type: min_price, value: 20}
+  - {type: min_history, days: 273}
+  - {type: feature, feature: max_abs_return, params: {window: 252}, op: "<", value: 0.35}
+scorer:
+  type: composite
+  factors:
+    - {feature: risk_adj_momentum, params: {lookback: 252, skip: 21, vol_window: 126}, weight: 1.0}
+    - {feature: risk_adj_momentum, params: {lookback: 126, skip: 21, vol_window: 126}, weight: 1.0}
+selector: {type: top_n, n: 30, buffer: 60}
+weighter: {type: equal}
+overlays:
+  - {type: max_weight, cap: 0.05}
+  - {type: sector_cap, cap: 0.3}

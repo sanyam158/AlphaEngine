@@ -55,6 +55,50 @@ which is why the built-in keeps the rule chosen up front. All three beat Nifty b
 year. A sensible way to use this: paper-trade the built-in alongside the momentum-sell variant
 for a few months.
 
+## Every strategy on the same SIP (Nov 2026 comparison)
+₹50,000 to start + ₹20,000 a month, Jan 2012 – Nov 2026 (₹36.1 L put in). New strategies
+(marked *new*) had their rules fixed before any results were seen. "Beat Nifty" is the share of
+rolling windows in which the strategy grew faster than the same SIP into a Nifty 50 ETF.
+
+| Strategy | After tax | Worst fall | Beat Nifty: 3 y / 5 y windows | Trades | From 2015 / 2018 |
+|---|---|---|---|---|---|
+| sip_sell_momentum (variant) | 23.9% | −37% | 100% / 100% | 592 | 21.7% / 24.2% |
+| sip_sell_sma_cross (variant) | 21.5% | −41% | 76% / 79% | 945 | – |
+| high52_accumulator *new* | 20.4% | −40% | 88% / 88% | 435 | 20.2% / 22.4% |
+| sip_trend_25 *new* | 19.3% | −36% | 96% / 99% | 844 | 18.9% / 19.8% |
+| momentum30 *new* | 18.5%¹ | −39% | 92% / 100% | 2,383 | 18.0% / 18.6% |
+| sip_trend_accumulator | 18.4% | −36% | 87% / 87% | 507 | 18.3% / 18.9% |
+| low_vol_momentum | 16.1% | −32% | 94% / 100% | 2,077 | – |
+| momentum_top20 | 15.6% | −36% | 74% / 80% | 5,369 | – |
+| global_mix *new* (ETFs incl. Nasdaq 100) | 14.1% | −28% | 71% / 85% | 963 | – |
+| core_satellite_v2 *new* (60% fixed_mix + 40% low_vol_momentum) | 13.8% | −30% | 88% / 96% | 2,249 | – |
+| fixed_mix | 12.5% | −28% | 48% / 40% | 719 | – |
+| lowvol_momentum_regime *new* (halve stocks when Nifty < 200-day avg) | 12.5% | −32% | 66% / 54% | 1,981 | – |
+| low_vol30 *new* | 12.3% | −30% | 72% / 47% | 1,720 | – |
+| etf_trend *new* (ETFs only while above 200-day avg) | 11.8% | **−12%** | 42% / 19% | 614 | – |
+| buy_hold_nifty | 11.5% | −36% | – | 191 | 11.0% / 10.7% |
+| swing_breakout | 10.4% | −40% | 49% / 35% | 1,890 | – |
+| core_satellite | 9.0% | −39% | 22% / 10% | 3,575 | – |
+| dual_momentum | 6.0% | −46% | 18% / 8% | 422 | – |
+| swing_pullback | −4.5% | −58% | 0% / 0% | 9,989 | – |
+
+¹ Understated: it held Vedanta through its April 2026 demerger, which the engine books as a ~60%
+loss (≈ ₹3.5 L) because demergers aren't modelled.
+
+What the comparison says:
+- **Trend-following accumulators win.** Every top strategy buys uptrend stocks with SIP money and
+  holds winners. They're variations of one idea, not five independent ones.
+- **Crash protection cost more than it saved.** The regime filter (12.5%) and ETF trend-following
+  (11.8%, though only a −12% worst fall) gave up far more in rallies than they saved in falls,
+  and the trend exits create short-term gains taxed at slab rate.
+- **Adding Nasdaq 100 improved the ETF mix** (global_mix 14.1% vs fixed_mix 12.5%), with no losing
+  calendar year since 2012.
+- **Pure low volatility** (low_vol30) only matched Nifty: low volatility helps as a tie-breaker
+  with momentum, not on its own.
+
+The independent audit re-derived high52_accumulator, sip_trend_25, momentum30 and global_mix:
+charges, every day's value and every year's tax match the engine.
+
 ## Running it
 ```bash
 alphaengine backtest run sip_trend_accumulator --capital 50000 --sip 20000
